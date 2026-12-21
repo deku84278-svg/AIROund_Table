@@ -1,0 +1,125 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>AI Roundtable</title>
+<style>
+:root{color-scheme:light;--bg:#eef0f6;--card:#fff;--ink:#1c2033;--mute:#626880;--line:#d3d7e5;--go:#3d45c9}
+@media (prefers-color-scheme:dark){:root{color-scheme:dark;--bg:#171a29;--card:#222639;--ink:#eceefa;--mute:#a2a8c3;--line:#383e59;--go:#8f97ff}}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.55 system-ui,sans-serif}
+main{max-width:760px;margin:auto;padding:20px}
+input,select,textarea,button{font:inherit;color:inherit;background:var(--card);border:1px solid var(--line);border-radius:8px;padding:9px;width:100%}
+button{background:var(--go);color:var(--bg);border:0;font-weight:700;cursor:pointer;width:auto;padding:9px 18px}
+button:disabled{opacity:.5}
+.seat{display:grid;grid-template-columns:24px 90px 1fr;gap:8px;align-items:center;margin:6px 0}
+.msg{background:var(--card);border-left:5px solid var(--c);border-radius:10px;padding:10px 14px;margin:10px 0;white-space:pre-wrap;overflow-wrap:anywhere}
+.msg b{display:block;color:var(--c)}
+.final{border:2px solid var(--go)}
+.row{display:flex;gap:8px;margin-top:8px}
+#status{color:var(--mute)}
+</style>
+</head>
+<body>
+<main>
+<h1>AI Roundtable</h1>
+<p>Five models, three turns each, then one final answer.</p>
+<input id="key" type="password" placeholder="OpenRouter API key (sk-or-...)" aria-label="OpenRouter API key">
+<div id="seats"></div>
+<datalist id="models"></datalist>
+<textarea id="topic" rows="3" placeholder="What should they figure out?" aria-label="Topic"></textarea>
+<div class="row">
+<select id="starter" aria-label="Who starts"></select>
+<button id="go">Start</button>
+<button id="stop" disabled>Stop</button>
+</div>
+<p id="status" role="status"></p>
+<div id="chat"></div>
+</main>
+<script>
+const SEATS=[
+ ['Claude','anthropic/claude','#d9772f'],
+ ['Gemini','google/gemini','#2f80d9'],
+ ['GPT','openai/gpt','#17936f'],
+ ['Grok','x-ai/grok','#9b59d0'],
+ ['DeepSeek','deepseek/deepseek','#d1467a']];
+const $=id=>document.getElementById(id);
+let ctrl;
+
+SEATS.forEach(([name],i)=>{
+  const d=document.createElement('div');d.className='seat';
+  d.innerHTML=`<input type="checkbox" id="on${i}" checked aria-label="Use ${name}"><span>${name}</span><input id="m${i}" list="models" placeholder="model ID">`;
+  $('seats').append(d);
+  $('starter').add(new Option(name+' starts',i));
+});
+
+// Pull the live model list so the IDs are never stale
+fetch('https://openrouter.ai/api/v1/models').then(r=>r.json()).then(({data})=>{
+  data.sort((a,b)=>b.created-a.created);
+  data.forEach(m=>$('models').append(new Option(m.name,m.id)));
+  SEATS.forEach(([,prefix],i)=>{
+    const hit=data.find(m=>m.id.startsWith(prefix)&&!/image|audio|embed|guard|search|codex|:free/.test(m.id));
+    if(hit&&!$('m'+i).value)$('m'+i).value=hit.id;
+  });
+}).catch(()=>$('status').textContent='Could not load the model list. Type model IDs from openrouter.ai/models.');
+
+function bubble(name,color,cls=''){
+  const d=document.createElement('div');d.className='msg '+cls;d.style.setProperty('--c',color);
+  const b=document.createElement('b'),t=document.createElement('span');
+  b.textContent=name;t.textContent='thinking…';d.append(b,t);$('chat').append(d);
+  d.scrollIntoView({block:'nearest'});return t;
+}
+
+async function ask(model,system,user){
+  const r=await fetch('https://openrouter.ai/api/v1/chat/completions',{
+    method:'POST',signal:ctrl.signal,
+    headers:{Authorization:'Bearer '+$('key').value.trim(),'Content-Type':'application/json'},
+    body:JSON.stringify({model,max_tokens:2000,messages:[{role:'system',content:system},{role:'user',content:user}]})
+  });
+  const j=await r.json().catch(()=>({}));
+  const text=j.choices?.[0]?.message?.content;
+  if(!r.ok||!text)throw new Error(j.error?.message||'Empty reply (HTTP '+r.status+')');
+  return text.trim();
+}
+
+$('stop').onclick=()=>ctrl.abort();
+$('go').onclick=async()=>{
+  const topic=$('topic').value.trim();
+  let team=SEATS.map(([name,,color],i)=>({name,color,i,model:$('m'+i).value.trim(),on:$('on'+i).checked})).filter(s=>s.on&&s.model);
+  if(!$('key').value.trim()||!topic||team.length<2){$('status').textContent='Add your key, a topic and at least 2 models.';return}
+  const s=team.findIndex(x=>x.i==$('starter').value);
+  if(s>0)team=[...team.slice(s),...team.slice(0,s)];
+  const starter=team[0],log=[];
+  ctrl=new AbortController();
+  $('chat').textContent='';$('go').disabled=true;$('stop').disabled=false;
+  const transcript=()=>`TOPIC: ${topic}\n\nDISCUSSION SO FAR:\n${log.join('\n\n')||'(you open the discussion)'}`;
+  try{
+    for(let round=1;round<=3;round++){
+      for(const m of team){
+        $('status').textContent=`Round ${round} of 3: ${m.name}`;
+        const out=bubble(m.name,m.color);
+        const goal=['Pitch your ideas.','Build on or challenge others by name.','Converge: state what the group should pick.'][round-1];
+        const sys=`You are ${m.name} in a group discussion with ${team.map(x=>x.name).join(', ')}. Speak only as yourself, once. Stay strictly on the TOPIC; no tangents. Under 120 words so others get room. This is your turn ${round} of 3. ${goal}`;
+        try{
+          const text=await ask(m.model,sys,transcript());
+          out.textContent=text;log.push(`${m.name}: ${text}`);
+        }catch(e){
+          if(e.name==='AbortError')throw e;
+          out.textContent='Skipped: '+e.message;
+        }
+      }
+    }
+    if(!log.length)throw new Error('No model replied. Check your key, credits and model IDs.');
+    $('status').textContent='Writing the final result…';
+    const out=bubble('Final result (by '+starter.name+')',starter.color,'final');
+    out.textContent=await ask(starter.model,'The discussion is over. Give the final result for the TOPIC now, based on the discussion. Be direct and actionable. No questions, no new tangents.',transcript());
+    $('status').textContent='Done.';
+  }catch(e){
+    $('status').textContent=e.name==='AbortError'?'Stopped.':e.message;
+  }
+  $('go').disabled=false;$('stop').disabled=true;
+};
+</script>
+</body>
+</html>
