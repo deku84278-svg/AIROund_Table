@@ -1,0 +1,245 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>AI Roundtable</title>
+<style>
+:root{color-scheme:light;--bg:#f3f4fa;--side:#e8eaf5;--card:#fff;--ink:#1b1e33;--mute:#606681;--line:#d5d8ea;--go:#4a41d4;--on:#fff}
+@media (prefers-color-scheme:dark){:root{color-scheme:dark;--bg:#151728;--side:#1b1e33;--card:#232742;--ink:#edeefa;--mute:#a3a8c7;--line:#343958;--go:#a29bff;--on:#151728}}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.6 system-ui,sans-serif;display:grid;grid-template-columns:260px minmax(0,1fr) minmax(0,1fr);height:100vh}
+aside,main,section{display:flex;flex-direction:column;gap:10px;padding:16px;min-width:0;min-height:0}
+aside{background:var(--side);overflow:auto}
+section{border-left:1px solid var(--line)}
+h1{font-size:20px;margin:0}
+h2{font-size:13px;color:var(--mute);margin:12px 0 0}
+input,select,textarea,button{font:inherit;color:inherit;background:var(--card);border:1px solid var(--line);border-radius:10px;padding:8px 10px;width:100%;flex:none}
+button{cursor:pointer;width:auto}
+button:hover:not(:disabled){border-color:var(--go)}
+:focus-visible{outline:2px solid var(--go);outline-offset:1px}
+button:disabled{opacity:.4;cursor:default}
+.go{background:var(--go);border-color:var(--go);color:var(--on);font-weight:650}
+#seats,#history{display:flex;flex-direction:column;gap:6px}
+#history button{text-align:left;width:100%;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;background:transparent;border-color:transparent}
+#history .on{background:var(--card);border-color:var(--line)}
+#status{color:var(--mute);font-size:13px}
+#chats{flex:1;overflow:auto;min-height:0}
+#chats:empty::before{content:"Load your models, then give the table a problem.";display:block;margin-top:30vh;text-align:center;color:var(--mute)}
+.msg{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:12px 16px;margin-bottom:12px;white-space:pre-wrap;overflow-wrap:anywhere}
+.msg b{display:flex;align-items:center;gap:8px;color:var(--mute);font-size:13px;margin-bottom:4px}
+.msg b::before{content:"";width:10px;height:10px;border-radius:50%;background:var(--c);flex:none}
+.composer{background:var(--card);border:1px solid var(--line);border-radius:16px;padding:8px}
+.composer textarea{border:0;resize:none}
+.bar{display:flex;gap:8px;justify-content:flex-end;flex:none}
+.bar span{margin-right:auto;font-weight:650;align-self:center}
+iframe{flex:1;width:100%;min-height:0;border:1px solid var(--line);border-radius:14px;background:#fff}
+#code{flex:1;min-height:0;font:13px/1.5 ui-monospace,monospace;resize:none}
+[hidden]{display:none!important}
+@media(max-width:900px){body{display:block;height:auto}main,section{height:85vh}}
+</style>
+</head>
+<body>
+<aside>
+<h1>AI Roundtable</h1>
+<button class="go" id="new">New chat</button>
+<h2>Connection</h2>
+<input id="key" type="password" placeholder="Paste your API key" aria-label="API key">
+<select id="prov" aria-label="Provider"></select>
+<input id="base" placeholder="Base URL, e.g. https://host/v1" aria-label="Custom base URL" hidden>
+<button id="load">Load my models</button>
+<div id="seats"></div>
+<h2>Chats</h2>
+<div id="history"></div>
+</aside>
+<main>
+<div id="status" role="status">Paste a key, then load your models.</div>
+<div id="chats"></div>
+<div class="composer">
+<textarea id="topic" rows="3" placeholder="What should they figure out or build?" aria-label="Topic"></textarea>
+<div class="bar"><button id="stop" disabled>Stop</button><button class="go" id="go" title="Ctrl or Cmd + Enter">Start</button></div>
+</div>
+</main>
+<section>
+<div class="bar"><span>Artifact</span><button id="toggle">Show code</button><button id="run">Run</button><button id="copy">Copy</button><button id="save">Download</button></div>
+<iframe id="view" sandbox="allow-scripts" title="Artifact browser"></iframe>
+<textarea id="code" hidden aria-label="Code" spellcheck="false"></textarea>
+</section>
+<script>
+const P={
+ openrouter:['OpenRouter','https://openrouter.ai/api/v1',/^sk-or-/],
+ anthropic:['Anthropic','https://api.anthropic.com/v1',/^sk-ant-/],
+ google:['Google','https://generativelanguage.googleapis.com/v1beta/openai',/^(AIza|AQ\.)/],
+ xai:['xAI','https://api.x.ai/v1',/^xai-/],
+ groq:['Groq','https://api.groq.com/openai/v1',/^gsk_/],
+ openai:['OpenAI','https://api.openai.com/v1',/^sk-/],
+ novita:['Novita AI','https://api.novita.ai/openai/v1',/^sk_/],
+ together:['Together AI','https://api.together.xyz/v1',/^tgp_/],
+ fireworks:['Fireworks','https://api.fireworks.ai/inference/v1',/^fw_/],
+ deepinfra:['DeepInfra','https://api.deepinfra.com/v1/openai',null],
+ siliconflow:['SiliconFlow','https://api.siliconflow.com/v1',null],
+ custom:['Custom (OpenAI-compatible)','',null],
+ deepseek:['DeepSeek','https://api.deepseek.com',null]};
+const COLORS=['#d9772f','#2f80d9','#17936f','#9b59d0','#d1467a'];
+const $=id=>document.getElementById(id);
+let ctrl,chat,chats=[],loaded;
+
+for(const k in P)$('prov').add(new Option(P[k][0],k));
+$('key').oninput=()=>{
+  const k=Object.keys(P).find(k=>P[k][2]?.test($('key').value.trim()));
+  if(k){$('prov').value=k;$('base').hidden=true}
+  loaded=null;$('seats').textContent='';
+};
+$('prov').onchange=()=>{$('base').hidden=$('prov').value!=='custom';loaded=null;$('seats').textContent=''};
+
+function headers(p,key){
+  return p==='anthropic'
+    ?{'x-api-key':key,'anthropic-version':'2023-06-01','anthropic-dangerous-direct-browser-access':'true','Content-Type':'application/json'}
+    :{Authorization:'Bearer '+key,'Content-Type':'application/json'};
+}
+
+$('load').onclick=async()=>{
+  const p=$('prov').value,key=$('key').value.trim();
+  if(p==='custom'){
+    P.custom[1]=$('base').value.trim().replace(/\/+$/,'');
+    if(!P.custom[1].startsWith('http')){$('status').textContent='Enter the full base URL.';return}
+  }
+  $('status').textContent='Loading models…';
+  try{
+    const path=p==='openrouter'?'/models/user':p==='anthropic'?'/models?limit=100':'/models';
+    const r=await fetch(P[p][1]+path,{headers:headers(p,key)});
+    if(!r.ok)throw new Error('HTTP '+r.status+'. Check the key and provider.');
+    const list=await r.json();
+    const ids=(list.data||list).map(m=>m.id.replace(/^models\//,''))
+      .filter(id=>!/embed|image|audio|tts|whisper|dall-e|moderation|realtime|transcribe|guard|veo|imagen|sora/i.test(id));
+    if(!ids.length)throw new Error('No chat models found for this key.');
+    // Prefer one model per family on OpenRouter, otherwise take distinct models
+    const picks=p==='openrouter'?['anthropic/claude','google/gemini','openai/gpt','x-ai/grok','deepseek/'].map(f=>ids.find(i=>i.startsWith(f))):[];
+    $('seats').textContent='';
+    for(let i=0;i<5;i++){
+      const s=document.createElement('select');s.setAttribute('aria-label','Model '+(i+1));
+      s.style.borderLeft='6px solid '+COLORS[i];
+      s.add(new Option('(empty seat)',''));
+      ids.forEach(id=>s.add(new Option(id,id)));
+      s.value=picks[i]||ids.filter(x=>!picks.includes(x))[i]||'';
+      $('seats').append(s);
+    }
+    loaded={p,key};
+    $('status').textContent=`${ids.length} models loaded from ${P[p][0]}. Seat 1 starts.`;
+  }catch(e){$('status').textContent=e.message}
+};
+
+async function ask(model,system,user,onText){
+  const {p,key}=loaded,anth=p==='anthropic';
+  const messages=[{role:'user',content:user}];
+  const body=anth?{model,system,messages,max_tokens:32000}
+    :{model,messages:[{role:'system',content:system},...messages]};
+  if(p==='novita')body.max_tokens=16000;
+  body.stream=true;
+  const r=await fetch(P[p][1]+(anth?'/messages':'/chat/completions'),{method:'POST',signal:ctrl.signal,headers:headers(p,key),body:JSON.stringify(body)});
+  if(!r.ok){
+    const j=await r.json().catch(()=>({}));
+    throw new Error(j.error?.message||'HTTP '+r.status);
+  }
+  const reader=r.body.getReader(),dec=new TextDecoder();
+  let buf='',text='';
+  for(;;){
+    const {done,value}=await reader.read();
+    buf+=done?'\n':dec.decode(value,{stream:true});
+    const lines=buf.split('\n');buf=lines.pop();
+    for(const line of lines){
+      if(!line.startsWith('data:'))continue;
+      let j;try{j=JSON.parse(line.slice(5))}catch{continue}
+      if(j.error)throw new Error(j.error.message||'Stream error');
+      const piece=anth?j.delta?.text:j.choices?.[0]?.delta?.content;
+      if(piece){text+=piece;onText(text)}
+    }
+    if(done)break;
+  }
+  if(!text)throw new Error('Empty reply');
+  return text.trim();
+}
+
+const run=()=>$('view').srcdoc=$('code').value;
+$('run').onclick=()=>{if(chat)chat.code=$('code').value;run()};
+const view=showCode=>{
+  $('code').hidden=!showCode;$('view').hidden=showCode;
+  $('toggle').textContent=showCode?'Show browser':'Show code';
+};
+$('toggle').onclick=()=>view($('code').hidden);
+function findCode(text){
+  let doc;
+  for(const [,lang,src] of text.matchAll(/```(\w*)[^\n]*\n([\s\S]*?)(?:```|$)/g)){
+    const l=lang.toLowerCase();
+    if(l==='html'||l==='svg'||/^\s*<(!doctype|html|svg)/i.test(src))doc=src;
+    else if(l==='js'||l==='javascript')doc=`<body><pre id="o"></pre><script>console.log=(...a)=>o.textContent+=a.join(' ')+'\\n';onerror=m=>console.log(m)<\/script><script>${src}<\/script>`;
+    else if(l==='css')doc=`<style>${src}</style><h1>CSS preview</h1><p>Sample text</p><button>Button</button>`;
+  }
+  return doc;
+}
+
+function open(c){
+  chat=c;
+  chats.forEach(x=>{x.el.hidden=x!==c;x.tab.className=x===c?'on':''});
+  $('code').value=c?.code||'';run();
+}
+$('new').onclick=()=>{open(null);$('topic').value='';$('topic').focus()};
+
+$('stop').onclick=()=>ctrl.abort();
+$('topic').onkeydown=e=>{if(e.key==='Enter'&&(e.ctrlKey||e.metaKey)&&!$('go').disabled)$('go').click()};
+$('copy').onclick=()=>navigator.clipboard.writeText($('code').value).then(()=>$('status').textContent='Code copied.',()=>$('status').textContent='Copy failed. Select the code manually.');
+$('save').onclick=()=>{
+  if(!$('code').value)return;
+  const a=document.createElement('a');
+  a.href=URL.createObjectURL(new Blob([$('code').value],{type:'text/html'}));
+  a.download='artifact.html';a.click();URL.revokeObjectURL(a.href);
+};
+$('go').onclick=async()=>{
+  const topic=$('topic').value.trim();
+  const team=[...$('seats').children].map((s,i)=>({model:s.value,color:COLORS[i],name:s.value.split('/').pop()+' #'+(i+1)})).filter(m=>m.model);
+  if(!loaded||!topic||team.length<2){$('status').textContent='Load models, type a topic and fill at least 2 seats.';return}
+  const c={el:document.createElement('div'),tab:document.createElement('button'),code:''};
+  c.tab.textContent=topic;c.tab.onclick=()=>open(c);
+  chats.push(c);$('history').prepend(c.tab);$('chats').append(c.el);open(c);
+  const log=[];
+  const transcript=()=>`TOPIC: ${topic}\n\nDISCUSSION SO FAR:\n${log.join('\n\n').replace(/```[\s\S]*?(```|$)/g,'[code]')||'(you open the discussion)'}\n\nCURRENT CODE:\n${c.code||'(none yet)'}`;
+  const turn=async(m,label,system)=>{
+    const d=document.createElement('div');d.className='msg';d.style.setProperty('--c',m.color);
+    const b=document.createElement('b'),t=document.createElement('span');
+    b.textContent=label;t.textContent='thinking…';d.append(b,t);c.el.append(d);
+    let last=0,writing=false;
+    const live=text=>{
+      const box=$('chats'),stick=box.scrollHeight-box.scrollTop-box.clientHeight<80;
+      t.textContent=text;
+      if(stick)box.scrollTop=box.scrollHeight;
+      const code=findCode(text);
+      if(!code)return;
+      c.code=code;
+      if(chat!==c)return;
+      if(!writing){writing=true;view(true)}
+      $('code').value=code;$('code').scrollTop=$('code').scrollHeight;
+      if(Date.now()-last>1500){last=Date.now();run()}
+    };
+    try{
+      const text=await ask(m.model,system,transcript(),live);
+      live(text);log.push(`${m.name}: ${text}`);
+    }catch(e){t.textContent+=' [Failed: '+e.message+']';if(e.name==='AbortError')throw e}
+    finally{if(writing&&chat===c){run();view(false)}}
+  };
+  ctrl=new AbortController();$('go').disabled=$('load').disabled=true;$('stop').disabled=false;
+  const rule='If the TOPIC asks to build something, EVERY turn including the first must end with the full improved version of CURRENT CODE as one self-contained HTML file in a ```html block.';
+  try{
+    for(let round=1;round<=3;round++)for(const m of team){
+      $('status').textContent=`Round ${round} of 3: ${m.name}`;
+      await turn(m,m.name,`You are ${m.name} in a group discussion with ${team.map(x=>x.name).join(', ')}. Speak only as yourself. Stay strictly on the TOPIC. Turn ${round} of 3: ${['pitch ideas','build on or challenge others by name','converge on one choice'][round-1]}. ${rule}`);
+    }
+    if(!log.length)throw new Error('No model replied. Check credits and model choices.');
+    $('status').textContent='Writing the final result…';
+    await turn(team[0],'Final result',`The discussion is over. Deliver the final result for the TOPIC now. No questions, no tangents. ${rule}`);
+    $('status').textContent='Done.';
+  }catch(e){$('status').textContent=e.name==='AbortError'?'Stopped.':e.message}
+  $('go').disabled=$('load').disabled=false;$('stop').disabled=true;
+};
+</script>
+</body>
+</html>
