@@ -1,0 +1,179 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>AI Roundtable</title>
+<style>
+:root{color-scheme:light;--bg:#eef0f6;--card:#fff;--ink:#1c2033;--line:#d3d7e5;--go:#3d45c9}
+@media (prefers-color-scheme:dark){:root{color-scheme:dark;--bg:#171a29;--card:#222639;--ink:#eceefa;--line:#383e59;--go:#8f97ff}}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.5 system-ui,sans-serif;display:grid;grid-template-columns:270px 1fr 1fr;height:100vh}
+aside,main,section{padding:12px;overflow:auto;min-width:0;min-height:0}
+aside,main{border-right:1px solid var(--line)}
+main,section{display:flex;flex-direction:column;gap:8px}
+input,select,textarea,button{font:inherit;color:inherit;background:var(--card);border:1px solid var(--line);border-radius:8px;padding:7px;width:100%;margin-bottom:6px}
+button{cursor:pointer;width:auto}
+.go{background:var(--go);color:var(--bg);font-weight:700}
+button:disabled{opacity:.5}
+#history button{display:block;width:100%;text-align:left;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+#history .on{border-color:var(--go)}
+#chats{flex:1;overflow:auto}
+.msg{background:var(--card);border-left:5px solid var(--c);border-radius:10px;padding:8px 12px;margin-bottom:8px;white-space:pre-wrap;overflow-wrap:anywhere}
+.msg b{display:block;color:var(--c)}
+iframe{flex:1;width:100%;border:1px solid var(--line);border-radius:8px;background:#fff}
+#code{flex:1;min-height:0;font:13px ui-monospace,monospace;resize:none}
+[hidden]{display:none!important}
+@media(max-width:900px){body{display:block;height:auto}main,section{height:85vh}}
+</style>
+</head>
+<body>
+<aside>
+<h2>AI Roundtable</h2>
+<input id="key" type="password" placeholder="Paste any API key" aria-label="API key">
+<select id="prov" aria-label="Provider"></select>
+<button class="go" id="load">Load my models</button>
+<div id="seats"></div>
+<button id="new">New chat</button>
+<div id="history"></div>
+</aside>
+<main>
+<div id="status" role="status">Paste a key, then load your models.</div>
+<div id="chats"></div>
+<textarea id="topic" rows="3" placeholder="What should they figure out or build?" aria-label="Topic"></textarea>
+<div><button class="go" id="go">Start</button> <button id="stop" disabled>Stop</button></div>
+</main>
+<section>
+<div><button id="run">Run code</button> <button id="toggle">Show code</button></div>
+<iframe id="view" sandbox="allow-scripts" title="Artifact browser"></iframe>
+<textarea id="code" hidden aria-label="Code" spellcheck="false"></textarea>
+</section>
+<script>
+const P={
+ openrouter:['OpenRouter','https://openrouter.ai/api/v1',/^sk-or-/],
+ anthropic:['Anthropic','https://api.anthropic.com/v1',/^sk-ant-/],
+ google:['Google','https://generativelanguage.googleapis.com/v1beta/openai',/^(AIza|AQ\.)/],
+ xai:['xAI','https://api.x.ai/v1',/^xai-/],
+ groq:['Groq','https://api.groq.com/openai/v1',/^gsk_/],
+ openai:['OpenAI','https://api.openai.com/v1',/^sk-/],
+ deepseek:['DeepSeek','https://api.deepseek.com',null]};
+const COLORS=['#d9772f','#2f80d9','#17936f','#9b59d0','#d1467a'];
+const $=id=>document.getElementById(id);
+let ctrl,chat,chats=[],loaded;
+
+for(const k in P)$('prov').add(new Option(P[k][0],k));
+$('key').oninput=()=>{
+  const k=Object.keys(P).find(k=>P[k][2]?.test($('key').value.trim()));
+  if(k)$('prov').value=k;
+  loaded=null;$('seats').textContent='';
+};
+$('prov').onchange=()=>{loaded=null;$('seats').textContent=''};
+
+function headers(p,key){
+  return p==='anthropic'
+    ?{'x-api-key':key,'anthropic-version':'2023-06-01','anthropic-dangerous-direct-browser-access':'true','Content-Type':'application/json'}
+    :{Authorization:'Bearer '+key,'Content-Type':'application/json'};
+}
+
+$('load').onclick=async()=>{
+  const p=$('prov').value,key=$('key').value.trim();
+  $('status').textContent='Loading models…';
+  try{
+    const path=p==='openrouter'?'/models/user':p==='anthropic'?'/models?limit=100':'/models';
+    const r=await fetch(P[p][1]+path,{headers:headers(p,key)});
+    if(!r.ok)throw new Error('HTTP '+r.status+'. Check the key and provider.');
+    const ids=(await r.json()).data.map(m=>m.id.replace(/^models\//,''))
+      .filter(id=>!/embed|image|audio|tts|whisper|dall-e|moderation|realtime|transcribe|guard|veo|imagen|sora/i.test(id));
+    if(!ids.length)throw new Error('No chat models found for this key.');
+    // Prefer one model per family on OpenRouter, otherwise take distinct models
+    const picks=p==='openrouter'?['anthropic/claude','google/gemini','openai/gpt','x-ai/grok','deepseek/'].map(f=>ids.find(i=>i.startsWith(f))):[];
+    $('seats').textContent='';
+    for(let i=0;i<5;i++){
+      const s=document.createElement('select');s.setAttribute('aria-label','Model '+(i+1));
+      s.style.borderLeft='5px solid '+COLORS[i];
+      s.add(new Option('(empty seat)',''));
+      ids.forEach(id=>s.add(new Option(id,id)));
+      s.value=picks[i]||ids.filter(x=>!picks.includes(x))[i]||'';
+      $('seats').append(s);
+    }
+    loaded={p,key};
+    $('status').textContent=`${ids.length} models loaded from ${P[p][0]}. Seat 1 starts.`;
+  }catch(e){$('status').textContent=e.message}
+};
+
+async function ask(model,system,user){
+  const {p,key}=loaded,anth=p==='anthropic';
+  const messages=[{role:'user',content:user}];
+  const body=anth?{model,system,messages,max_tokens:8000}
+    :{model,messages:[{role:'system',content:system},...messages]};
+  if(p==='openrouter')body.max_tokens=8000;
+  const r=await fetch(P[p][1]+(anth?'/messages':'/chat/completions'),{method:'POST',signal:ctrl.signal,headers:headers(p,key),body:JSON.stringify(body)});
+  const j=await r.json().catch(()=>({}));
+  const text=anth?j.content?.filter(c=>c.type==='text').map(c=>c.text).join(''):j.choices?.[0]?.message?.content;
+  if(!r.ok||!text)throw new Error(j.error?.message||'Empty reply (HTTP '+r.status+')');
+  return text.trim();
+}
+
+const run=()=>$('view').srcdoc=$('code').value;
+$('run').onclick=()=>{if(chat)chat.code=$('code').value;run()};
+$('toggle').onclick=()=>{
+  const showCode=$('code').hidden;
+  $('code').hidden=!showCode;$('view').hidden=showCode;
+  $('toggle').textContent=showCode?'Show browser':'Show code';
+};
+function findCode(text){
+  let doc;
+  for(const [,lang,src] of text.matchAll(/```(\w*)[^\n]*\n([\s\S]*?)```/g)){
+    const l=lang.toLowerCase();
+    if(l==='html'||l==='svg'||/^\s*<(!doctype|html|svg)/i.test(src))doc=src;
+    else if(l==='js'||l==='javascript')doc=`<body><pre id="o"></pre><script>console.log=(...a)=>o.textContent+=a.join(' ')+'\\n';onerror=m=>console.log(m)<\/script><script>${src}<\/script>`;
+    else if(l==='css')doc=`<style>${src}</style><h1>CSS preview</h1><p>Sample text</p><button>Button</button>`;
+  }
+  return doc;
+}
+
+function open(c){
+  chat=c;
+  chats.forEach(x=>{x.el.hidden=x!==c;x.tab.className=x===c?'on':''});
+  $('code').value=c?.code||'';run();
+}
+$('new').onclick=()=>{open(null);$('topic').value='';$('topic').focus()};
+
+$('stop').onclick=()=>ctrl.abort();
+$('go').onclick=async()=>{
+  const topic=$('topic').value.trim();
+  const team=[...$('seats').children].map((s,i)=>({model:s.value,color:COLORS[i],name:s.value.split('/').pop()+' #'+(i+1)})).filter(m=>m.model);
+  if(!loaded||!topic||team.length<2){$('status').textContent='Load models, type a topic and fill at least 2 seats.';return}
+  const c={el:document.createElement('div'),tab:document.createElement('button'),code:''};
+  c.tab.textContent=topic;c.tab.onclick=()=>open(c);
+  chats.push(c);$('history').prepend(c.tab);$('chats').append(c.el);open(c);
+  const log=[];
+  const transcript=()=>`TOPIC: ${topic}\n\nDISCUSSION SO FAR:\n${log.join('\n\n')||'(you open the discussion)'}`;
+  const turn=async(m,label,system)=>{
+    const d=document.createElement('div');d.className='msg';d.style.setProperty('--c',m.color);
+    const b=document.createElement('b'),t=document.createElement('span');
+    b.textContent=label;t.textContent='thinking…';d.append(b,t);c.el.append(d);
+    try{
+      const text=await ask(m.model,system,transcript());
+      t.textContent=text;log.push(`${m.name}: ${text}`);
+      const code=findCode(text);
+      if(code){c.code=code;if(chat===c){$('code').value=code;run()}}
+    }catch(e){t.textContent='Failed: '+e.message;if(e.name==='AbortError')throw e}
+  };
+  ctrl=new AbortController();$('go').disabled=$('load').disabled=true;$('stop').disabled=false;
+  const rule='If code is needed, write one complete self-contained HTML file in a ```html block.';
+  try{
+    for(let round=1;round<=3;round++)for(const m of team){
+      $('status').textContent=`Round ${round} of 3: ${m.name}`;
+      await turn(m,m.name,`You are ${m.name} in a group discussion with ${team.map(x=>x.name).join(', ')}. Speak only as yourself. Stay strictly on the TOPIC. Under 120 words (code excluded) so others get room. Turn ${round} of 3: ${['pitch ideas','build on or challenge others by name','converge on one choice'][round-1]}. ${rule}`);
+    }
+    if(!log.length)throw new Error('No model replied. Check credits and model choices.');
+    $('status').textContent='Writing the final result…';
+    await turn(team[0],'Final result',`The discussion is over. Deliver the final result for the TOPIC now. No questions, no tangents. ${rule}`);
+    $('status').textContent='Done.';
+  }catch(e){$('status').textContent=e.name==='AbortError'?'Stopped.':e.message}
+  $('go').disabled=$('load').disabled=false;$('stop').disabled=true;
+};
+</script>
+</body>
+</html>
