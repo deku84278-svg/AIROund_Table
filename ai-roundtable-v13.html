@@ -1,0 +1,651 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>AI Roundtable</title>
+<style>
+:root{color-scheme:light;--bg:#fff;--side:#2b2d31;--sidecard:#393c42;--card:#f3f3f4;--ink:#202124;--mute:#62646b;--line:#dcdde0;--go:#2b2d31;--on:#fff}
+:root[data-theme=dark]{color-scheme:dark;--bg:#202124;--side:#141517;--sidecard:#27292d;--card:#2b2d31;--ink:#f4f4f5;--mute:#adafb6;--line:#41434a;--go:#f4f4f5;--on:#202124}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.6 system-ui,sans-serif;display:grid;grid-template-columns:240px minmax(0,1fr);height:100vh}
+aside,main,section{display:flex;flex-direction:column;gap:10px;padding:16px;min-width:0;min-height:0}
+aside{background:var(--side);overflow:auto}
+section{border-left:1px solid var(--line)}
+h1{font-size:20px;margin:0}
+h2{font-size:13px;color:var(--mute);margin:12px 0 0}
+input,select,textarea,button{font:inherit;color:inherit;background:var(--card);border:1px solid var(--line);border-radius:10px;padding:8px 10px;width:100%;flex:none}
+button{cursor:pointer;width:auto}
+button:hover:not(:disabled){border-color:var(--go)}
+:focus-visible{outline:2px solid var(--go);outline-offset:1px}
+button:disabled{opacity:.4;cursor:default}
+.go{background:var(--go);border-color:var(--go);color:var(--on);font-weight:650}
+#seats,.hist{display:flex;flex-direction:column;gap:6px}
+.row{display:flex;gap:2px}
+.row>button{background:transparent;border-color:transparent;padding:6px 8px}
+.row>button:first-child{flex:1;min-width:0;text-align:left;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.row.on{background:var(--card);border-radius:10px}
+summary{cursor:pointer;color:var(--mute);font-size:13px;margin:8px 0 4px}
+.top{display:flex;align-items:center;gap:8px;flex:none}
+#status{flex:1}
+body.collapsed{grid-template-columns:minmax(0,1fr)}
+body.collapsed.art{grid-template-columns:minmax(0,1fr) minmax(0,1fr)}
+body.collapsed aside{display:none}
+#status{color:var(--mute);font-size:13px}
+#chats{flex:1;overflow:auto;min-height:0}
+#chats:empty::before{content:"";display:none;text-align:center;color:var(--mute)}
+.msg{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:12px 16px;margin-bottom:12px;white-space:pre-wrap;overflow-wrap:anywhere}
+.msg b{display:flex;align-items:center;gap:8px;color:var(--mute);font-size:13px;margin-bottom:4px}
+.msg b::before{content:"";width:10px;height:10px;border-radius:50%;background:var(--c);flex:none}
+.composer{background:var(--card);border:1px solid var(--line);border-radius:16px;padding:8px}
+.composer textarea{border:0;resize:none}
+.bar{display:flex;gap:8px;justify-content:flex-end;flex:none}
+.bar span{margin-right:auto;font-weight:650;align-self:center}
+iframe{flex:1;width:100%;min-height:0;border:1px solid var(--line);border-radius:14px;background:#fff}
+#code{flex:1;min-height:0;font:13px/1.5 ui-monospace,monospace;resize:none}
+body.art{grid-template-columns:240px minmax(0,1fr) minmax(0,1fr)}
+body:not(.art) section{display:none}
+aside{color:#f4f4f5;--ink:#f4f4f5;--card:var(--sidecard);--line:#4a4c53;--mute:#adafb6;--go:#fff;--on:#202124}
+dialog{width:100%;max-width:100%;height:100%;max-height:100%;margin:0;border:0;padding:24px;background:var(--bg);color:var(--ink)}
+.page,#setup{display:flex;flex-direction:column;gap:10px;width:100%;max-width:460px;margin:0 auto}
+body:not(.has-chats) #welcome{margin:auto 0}
+.chips{display:flex;flex-wrap:wrap;gap:6px}
+.seat{display:flex;gap:6px}
+.seat select{flex:1;min-width:0}
+.seat button{width:auto}
+.disc{margin-bottom:12px}
+.disc>summary{cursor:pointer;color:var(--mute);font-size:13px;margin:0 0 8px}
+.bal{font-size:13px;color:var(--mute);margin-bottom:6px}
+.chips button{padding:3px 9px;font-size:13px}
+#attach{margin-right:auto}
+.bar select{width:auto;max-width:50%;margin-right:auto}
+.msg img{max-height:120px;border-radius:8px;margin:6px 6px 0 0}
+[hidden]{display:none!important}
+@media(max-width:900px){body{display:block;height:auto}main,section{height:85vh}}
+</style>
+</head>
+<body>
+<aside>
+<h1>AI Roundtable</h1>
+<button class="go" id="new">New chat</button>
+<button id="gear">Settings</button>
+<button id="theme">Dark mode</button>
+<h2>Chats</h2>
+<div id="history" class="hist"></div>
+<details><summary id="archSum">Archived (0)</summary><div id="archived" class="hist"></div></details>
+</aside>
+<main>
+<div class="top"><button id="menu" aria-label="Show or hide the sidebar">☰</button><div id="status" role="status">Paste a key, then load your models.</div></div>
+<button id="reopen" hidden>Show artifact</button>
+<div id="welcome"><div id="setup">
+<h1>Add an API key</h1>
+<input id="key" type="password" placeholder="Paste your API key" aria-label="API key">
+<select id="prov" aria-label="Provider"></select>
+<input id="base" placeholder="Base URL, e.g. https://host/v1" aria-label="Custom base URL" hidden>
+<button class="go" id="load">Add key</button>
+<div id="msg" role="status"></div>
+</div></div>
+<div id="chats"></div>
+<div class="composer">
+<div id="atts" class="chips"></div>
+<input type="file" id="picker" multiple hidden>
+<textarea id="topic" rows="3" placeholder="What should they figure out or build?" aria-label="Topic"></textarea>
+<div class="bar"><button id="attach">Attach</button><button id="stop" disabled>Stop</button><button class="go" id="go" title="Ctrl or Cmd + Enter">Start</button></div>
+</div>
+</main>
+<section>
+<div class="bar"><select id="fsel" aria-label="File"></select><button id="toggle">Show code</button><button id="run">Run</button><button id="copy">Copy</button><button id="save">Download</button><button id="close" aria-label="Close artifact">✕</button></div>
+<iframe id="view" sandbox="allow-scripts" title="Artifact browser"></iframe>
+<textarea id="code" hidden aria-label="Code" spellcheck="false"></textarea>
+</section>
+<dialog id="settings"><div class="page">
+<h1>Settings</h1>
+<div id="slot"></div>
+<div id="keys" class="page"></div>
+<input id="budget" type="number" min="0" step="0.01" placeholder="Max spend per run in USD (blank = auto)" aria-label="Max spend per run in USD">
+<input id="maxtok" type="number" min="150" step="100" placeholder="Max tokens per reply (blank = auto)" aria-label="Max tokens per reply">
+<button id="refresh">Refresh credits</button>
+<h2>Models (seat 1 starts)</h2>
+<div id="seats"></div>
+<button id="seatadd">+ Add seat</button>
+<h2>Add a model by ID</h2>
+<select id="mconn" aria-label="Connection"></select>
+<input id="mid" placeholder="e.g. provider/model-name" aria-label="Model ID">
+<button id="madd">Add model</button>
+<h2>Web search</h2>
+<select id="web" aria-label="Web search"><option value="off">Off</option><option value="wiki">Wikipedia (free, encyclopedic)</option><option value="or">OpenRouter web search (costs credits per search)</option></select>
+<button class="go" id="done">Done</button>
+</div></dialog>
+<script>
+const P={
+ openrouter:['OpenRouter','https://openrouter.ai/api/v1',/^sk-or-/],
+ anthropic:['Anthropic','https://api.anthropic.com/v1',/^sk-ant-/],
+ google:['Google','https://generativelanguage.googleapis.com/v1beta/openai',/^(AIza|AQ\.)/],
+ xai:['xAI','https://api.x.ai/v1',/^xai-/],
+ groq:['Groq','https://api.groq.com/openai/v1',/^gsk_/],
+ openai:['OpenAI','https://api.openai.com/v1',/^sk-/],
+ novita:['Novita AI','https://api.novita.ai/openai/v1',/^sk_/],
+ together:['Together AI','https://api.together.xyz/v1',/^tgp_/],
+ fireworks:['Fireworks','https://api.fireworks.ai/inference/v1',/^fw_/],
+ deepinfra:['DeepInfra','https://api.deepinfra.com/v1/openai',null],
+ siliconflow:['SiliconFlow','https://api.siliconflow.com/v1',null],
+ custom:['Custom (OpenAI-compatible)','',null],
+ deepseek:['DeepSeek','https://api.deepseek.com',null]};
+const COLORS=['#d9772f','#2f80d9','#17936f','#9b59d0','#d1467a','#b8a21e','#2aa6b8','#7a8a99'];
+const $=id=>document.getElementById(id);
+let ctrl,chat,chats=[],conns=[],nextId=1;
+
+for(const k in P)$('prov').add(new Option(P[k][0],k));
+$('key').oninput=()=>{
+  const k=Object.keys(P).find(k=>P[k][2]?.test($('key').value.trim()));
+  if(k){$('prov').value=k;$('base').hidden=true}
+};
+$('prov').onchange=()=>$('base').hidden=$('prov').value!=='custom';
+
+function headers(p,key){
+  return p==='anthropic'
+    ?{'x-api-key':key,'anthropic-version':'2023-06-01','anthropic-dangerous-direct-browser-access':'true','Content-Type':'application/json'}
+    :{Authorization:'Bearer '+key,'Content-Type':'application/json'};
+}
+
+async function fetchBalance(c){
+  c.runSpent=0;
+  if(c.p!=='openrouter')return;
+  c.balance=null;
+  try{
+    const h=headers('openrouter',c.key);
+    const r=await fetch(c.base+'/key',{headers:h});
+    if(r.ok){
+      const k=(await r.json()).data||{},eb=k.effective_budget?.remaining_usd;
+      if(typeof eb==='number')c.balance=Math.max(0,eb);
+      else if(typeof k.limit_remaining==='number')c.balance=Math.max(0,k.limit_remaining);
+    }
+    if(c.balance==null){
+      const r2=await fetch(c.base+'/credits',{headers:h});
+      if(r2.ok){const d=(await r2.json()).data;c.balance=Math.max(0,d.total_credits-d.total_usage)}
+    }
+  }catch{}
+}
+function balText(c){
+  if(c.p!=='openrouter')return 'No credit check for this provider.';
+  if(c.balance==null)return 'Balance unknown: OpenRouter did not report it for this key.';
+  return '$'+c.balance.toFixed(c.balance<1?4:2)+' available';
+}
+$('refresh').onclick=async()=>{await Promise.all(conns.map(fetchBalance));drawSeats()};
+function tier(m){
+  if(/:free$/.test(m.id))return 'Free';
+  const x=m.pricing||{};
+  const v=[x.prompt??x.input??m.input_token_price_per_m,x.completion??x.output??m.output_token_price_per_m];
+  if(v.some(n=>n==null||!(Number(n)>=0)))return 'Price unknown';
+  return v.every(n=>Number(n)===0)?'Free':'Paid';
+}
+const seats=[];
+function addSeat(){
+  const s=document.createElement('select'),row=document.createElement('div');
+  row.className='seat';
+  const used=seats.map(x=>x.dataset.color);
+  s.dataset.color=COLORS.find(c=>!used.includes(c))||COLORS[seats.length%COLORS.length];
+  s.style.borderLeft='6px solid '+s.dataset.color;s.setAttribute('aria-label','Model seat');
+  const x=document.createElement('button');x.textContent='✕';x.title='Remove seat';x.setAttribute('aria-label','Remove seat');
+  x.onclick=()=>{seats.splice(seats.indexOf(s),1);row.remove()};
+  row.append(s,x);$('seats').append(row);seats.push(s);drawSeats();return s;
+}
+function drawSeats(){
+  for(const s of seats){
+    const old=s.value;s.textContent='';s.add(new Option('(empty seat)',''));
+    for(const c of conns)for(const t of ['Free','Paid','Price unknown']){
+      const list=c.models.filter(m=>m.tier===t);
+      if(!list.length)continue;
+      const g=document.createElement('optgroup');g.label=c.label+': '+t;
+      list.forEach(m=>g.append(new Option(`${m.id} [${t}]`,c.id+'|'+m.id)));
+      s.append(g);
+    }
+    s.value=old;if(s.selectedIndex<0)s.value='';
+  }
+  const oldc=$('mconn').value;$('mconn').textContent='';
+  conns.forEach(c=>$('mconn').add(new Option(c.label,c.id)));
+  $('mconn').value=oldc;if($('mconn').selectedIndex<0&&conns.length)$('mconn').selectedIndex=0;
+  $('keys').textContent='';
+  conns.forEach(c=>{
+    const b=document.createElement('button');b.textContent=`Remove ${c.label} (…${c.key.slice(-4)})`;
+    b.onclick=()=>{conns=conns.filter(x=>x!==c);drawSeats()};
+    $('keys').append(b,Object.assign(document.createElement('div'),{className:'bal',textContent:balText(c)}));
+  });
+}
+for(let i=0;i<5;i++)addSeat();
+$('seatadd').onclick=()=>addSeat();
+$('madd').onclick=async()=>{
+  const c=conns.find(x=>x.id==$('mconn').value),id=$('mid').value.trim();
+  if(!c||!id){$('msg').textContent='Pick a key and type a model ID.';return}
+  let m=c.models.find(x=>x.id===id);
+  if(!m){
+    m={id,tier:'Price unknown',pin:NaN,pout:NaN};
+    if(c.p==='openrouter'){
+      try{
+        const f=(await (await fetch(c.base+'/models')).json()).data.find(x=>x.id===id);
+        if(!f){$('msg').textContent='OpenRouter has no model with that ID.';return}
+        m={id,tier:tier(f),pin:Number(f.pricing?.prompt),pout:Number(f.pricing?.completion)};
+      }catch{}
+    }
+    c.models.unshift(m);
+  }
+  const seat=seats.find(x=>!x.value)||addSeat();
+  drawSeats();seat.value=c.id+'|'+id;$('mid').value='';
+  $('msg').textContent=id+' added to a seat'+(m.tier==='Price unknown'?' (price unknown, so the credit guard cannot cap it).':'.');
+};
+$('load').onclick=async()=>{
+  const p=$('prov').value,key=$('key').value.trim();
+  const base=p==='custom'?$('base').value.trim().replace(/\/+$/,''):P[p][1];
+  if(!key||!base.startsWith('http')){$('msg').textContent='Enter a key (and a full base URL for Custom).';return}
+  $('msg').textContent='Loading models…';
+  try{
+    const path=p==='openrouter'?'/models/user':p==='anthropic'?'/models?limit=100':'/models';
+    const r=await fetch(base+path,{headers:headers(p,key)});
+    if(!r.ok)throw new Error('HTTP '+r.status+'. Check the key and provider.');
+    const list=await r.json();
+    const models=(list.data||list).map(m=>({id:m.id.replace(/^models\//,''),tier:tier(m),pin:Number(m.pricing?.prompt),pout:Number(m.pricing?.completion)}))
+      .filter(m=>!/embed|image|audio|tts|whisper|dall-e|moderation|realtime|transcribe|guard|veo|imagen|sora/i.test(m.id));
+    if(!models.length)throw new Error('No chat models found for this key.');
+    const c={id:nextId++,p,key,base,models,label:`${P[p][0]} ${nextId-1}`};
+    conns.push(c);await fetchBalance(c);drawSeats();
+    const order=[...models].sort((a,b)=>(b.tier==='Free')-(a.tier==='Free'));
+    seats.filter(s=>!s.value).forEach(s=>{
+      const used=seats.map(x=>x.value);
+      const m=order.find(m=>!used.includes(c.id+'|'+m.id));
+      if(m)s.value=c.id+'|'+m.id;
+    });
+    $('key').value='';$('msg').textContent=c.label+' added. You can add another key.';
+    $('slot').append($('setup'));$('welcome').hidden=true;
+    if(!$('settings').open)$('settings').showModal();
+    $('status').textContent='Ready. Give the table a problem.';
+  }catch(e){$('msg').textContent=e.message}
+};
+
+async function webSearch(q,asker){
+  if($('web').value==='wiki'){
+    const u='https://en.wikipedia.org/w/api.php?action=query&generator=search&gsrsearch='+encodeURIComponent(q)+'&gsrlimit=3&prop=extracts&exintro=1&explaintext=1&exchars=700&format=json&origin=*';
+    const r=await fetch(u,{signal:ctrl.signal});
+    if(!r.ok)throw new Error('Wikipedia HTTP '+r.status);
+    const pages=Object.values((await r.json()).query?.pages||{}).sort((a,b)=>a.index-b.index);
+    return pages.length?pages.map(p=>`${p.title}: ${p.extract}`).join('\n\n'):'No results.';
+  }
+  const conn=asker?.conn?.p==='openrouter'?asker.conn:conns.find(c=>c.p==='openrouter');
+  if(!conn)throw new Error('This needs an OpenRouter key.');
+  const free=conn.models.find(m=>m.tier==='Free');
+  const model=free?free.id:(asker?.conn===conn?asker.model:conn.models[0].id);
+  return ask(conn,model,'You are a web research assistant. Use the search results. Reply with at most 6 short bullet facts, each with its source URL. No intro.','Search the web for: '+q,()=>{},[],800,null,null,{plugins:[{id:'web',engine:'exa',max_results:3}]});
+}
+const learnedCap=new Map();
+async function ask(conn,model,system,user,onText,images=[],maxTok=null,onCost=null,onNote=null,extra=null){
+  const {p,key,base}=conn,anth=p==='anthropic';
+  const content=anth?[...images.map(i=>({type:'image',source:{type:'base64',media_type:i.type,data:i.data}})),{type:'text',text:user}]
+    :images.length?[{type:'text',text:user},...images.map(i=>({type:'image_url',image_url:{url:`data:${i.type};base64,${i.data}`}}))]:user;
+  const messages=[{role:'user',content}];
+  const body=anth?{model,system,messages,max_tokens:32000}
+    :{model,messages:[{role:'system',content:system},...messages]};
+  if(p==='novita')body.max_tokens=16000;
+  if(maxTok)body.max_tokens=maxTok;
+  if(p==='openrouter')body.usage={include:true};
+  if(extra)Object.assign(body,extra);
+  body.stream=true;
+  const lk=conn.id+'|'+model;
+  if(learnedCap.has(lk)&&(!body.max_tokens||learnedCap.get(lk)<body.max_tokens))body.max_tokens=learnedCap.get(lk);
+  let r,tries=0;
+  for(;;){
+    r=await fetch(base+(anth?'/messages':'/chat/completions'),{method:'POST',signal:AbortSignal.any([ctrl.signal,AbortSignal.timeout(300000)]),headers:headers(p,key),body:JSON.stringify(body)});
+    if(r.ok)break;
+    const j=await r.json().catch(()=>({})),msg=j.error?.message||j.message||'HTTP '+r.status,cur=body.max_tokens||0;
+    // Token or credit errors: read the affordable amount from the message, else halve and retry
+    const afford=msg.match(/afford\D{0,12}(\d+)/i)?.[1];
+    const next=afford?Math.floor(afford*0.9):([400,402,413].includes(r.status)&&/token|credit|afford|context/i.test(msg))?Math.floor((cur||4000)/2):0;
+    if(!(next>=150)||(cur&&next>=cur)||++tries>4)throw new Error(msg+(tries?` (retried down to ${cur||'default'} tokens)`:''));
+    body.max_tokens=next;learnedCap.set(lk,next);if(onNote)onNote(next);
+  }
+  const reader=r.body.getReader(),dec=new TextDecoder();
+  let buf='',text='';
+  for(;;){
+    const {done,value}=await reader.read();
+    buf+=done?'\n':dec.decode(value,{stream:true});
+    const lines=buf.split('\n');buf=lines.pop();
+    for(const line of lines){
+      if(!line.startsWith('data:'))continue;
+      let j;try{j=JSON.parse(line.slice(5))}catch{continue}
+      if(j.error)throw new Error(j.error.message||'Stream error');
+      if(j.usage?.cost!=null&&onCost)onCost(Number(j.usage.cost));
+      const piece=anth?j.delta?.text:j.choices?.[0]?.delta?.content;
+      if(piece){text+=piece;onText(text)}
+    }
+    if(done)break;
+  }
+  if(!text)throw new Error('Empty reply');
+  return text.trim();
+}
+
+const run=()=>$('view').srcdoc=buildDoc(chat?.files||{});
+const view=showCode=>{
+  $('code').hidden=!showCode;$('view').hidden=showCode;
+  $('toggle').textContent=showCode?'Show browser':'Show code';
+};
+$('toggle').onclick=()=>view($('code').hidden);
+$('run').onclick=run;
+$('code').oninput=()=>{if(chat&&chat.sel)chat.files[chat.sel]=$('code').value};
+
+const EXT={js:'js',javascript:'js',ts:'ts',typescript:'ts',py:'py',python:'py',json:'json',css:'css',html:'html',bash:'sh',sh:'sh',md:'md',markdown:'md',yaml:'yml',yml:'yml',sql:'sql',java:'java',c:'c',cpp:'cpp',go:'go',rs:'rs',rust:'rs',php:'php',rb:'rb',xml:'xml',csv:'csv',svg:'svg'};
+function blockName(info,src,n){
+  const toks=info.trim().split(/\s+/).filter(Boolean),lang=(toks[0]||'').toLowerCase();
+  let name=toks.map(t=>t.replace(/^(file(name)?|path|title)[=:]/i,'')).find(t=>/^[\w\-.\/]+\.\w{1,8}$/.test(t));
+  if(!name){
+    if(lang==='html'||lang==='svg'||/^\s*<(!doctype|html|svg)/i.test(src))name='index.html';
+    else if(lang==='js'||lang==='javascript')name='script.js';
+    else if(lang==='css')name='style.css';
+    else if(lang==='py'||lang==='python')name='main.py';
+    else if(EXT[lang])name=`snippet-${n}.${EXT[lang]}`;
+    else return null;
+  }
+  return name.replace(/^\/+/,'').replace(/\.\.\//g,'');
+}
+function parseFiles(text){
+  const out={};let n=0;
+  for(const [,info,src] of text.matchAll(/```([^\n`]*)\n([\s\S]*?)(?:```|$)/g)){
+    n++;
+    if(!src.trim())continue;
+    const name=blockName(info,src,n);
+    if(name)out[name]=src.replace(/\n$/,'');
+  }
+  return out;
+}
+// Chat bubbles never show code, only a pointer to the Artifact panel
+function hideCode(text){
+  let n=0;
+  return text.replace(/```([^\n`]*)\n([\s\S]*?)(?:```|$)/g,(m,info,src)=>{
+    n++;const name=src.trim()?blockName(info,src,n):null;
+    return name?`📄 ${name} → Artifact panel`:m;
+  }).replace(/```[^\n]*$/,'');
+}
+function buildDoc(files){
+  const names=Object.keys(files),get=ref=>files[ref.replace(/^\.?\//,'')];
+  const main=files['index.html']??files[names.find(n=>/\.html?$/i.test(n))];
+  if(main!==undefined)return main
+    .replace(/<link[^>]*href=["']([^"']+)["'][^>]*>/gi,(m,h)=>get(h)!==undefined?`<style>${get(h)}</style>`:m)
+    .replace(/<script([^>]*)src=["']([^"']+)["']([^>]*)>\s*<\/script>/gi,(m,x,h,y)=>get(h)!==undefined?`<script${x}${y}>${get(h).replace(/<\/script/gi,'<\\/script')}<\/script>`:m);
+  const js=files['script.js']??files[names.find(n=>/\.js$/i.test(n))];
+  if(js!==undefined)return `<body><pre id="o"></pre><script>console.log=(...a)=>o.textContent+=a.join(' ')+'\\n';onerror=m=>console.log(m)<\/script><script>${js}<\/script>`;
+  const css=files['style.css']??files[names.find(n=>/\.css$/i.test(n))];
+  if(css!==undefined)return `<style>${css}</style><h1>CSS preview</h1><p>Sample text</p><button>Button</button>`;
+  return '';
+}
+function renderFiles(){
+  const names=Object.keys(chat?.files||{}),key=names.join('|');
+  if($('fsel').dataset.n!==key){
+    $('fsel').textContent='';names.forEach(n=>$('fsel').add(new Option(n,n)));
+    $('fsel').dataset.n=key;
+  }
+  if(chat&&!names.includes(chat.sel))chat.sel=names[0];
+  $('fsel').value=chat?.sel||'';
+  $('code').value=chat?.files[chat.sel]??'';
+  $('save').textContent=names.length>1?'Download zip':'Download';
+}
+$('fsel').onchange=()=>{chat.sel=$('fsel').value;$('code').value=chat.files[chat.sel]};
+const CRC=(()=>{const t=[];for(let n=0;n<256;n++){let c=n;for(let k=0;k<8;k++)c=c&1?0xEDB88320^(c>>>1):c>>>1;t[n]=c>>>0}return t})();
+const crc32=b=>{let c=~0;for(const x of b)c=CRC[(c^x)&255]^(c>>>8);return ~c>>>0};
+function zip(files){
+  const enc=new TextEncoder(),parts=[],cen=[];let off=0,size=0;
+  const d=new Date(),time=(d.getHours()<<11)|(d.getMinutes()<<5)|(d.getSeconds()>>1),date=((d.getFullYear()-1980)<<9)|((d.getMonth()+1)<<5)|d.getDate();
+  for(const [name,text] of Object.entries(files)){
+    const nb=enc.encode(name),data=enc.encode(text),crc=crc32(data);
+    const h=new DataView(new ArrayBuffer(30));
+    h.setUint32(0,0x04034b50,true);h.setUint16(4,20,true);h.setUint16(6,0x0800,true);h.setUint16(10,time,true);h.setUint16(12,date,true);
+    h.setUint32(14,crc,true);h.setUint32(18,data.length,true);h.setUint32(22,data.length,true);h.setUint16(26,nb.length,true);
+    parts.push(h.buffer,nb,data);
+    const c=new DataView(new ArrayBuffer(46));
+    c.setUint32(0,0x02014b50,true);c.setUint16(4,20,true);c.setUint16(6,20,true);c.setUint16(8,0x0800,true);c.setUint16(12,time,true);c.setUint16(14,date,true);
+    c.setUint32(16,crc,true);c.setUint32(20,data.length,true);c.setUint32(24,data.length,true);c.setUint16(28,nb.length,true);c.setUint32(42,off,true);
+    cen.push(c.buffer,nb);size+=46+nb.length;off+=30+nb.length+data.length;
+  }
+  const n=Object.keys(files).length,e=new DataView(new ArrayBuffer(22));
+  e.setUint32(0,0x06054b50,true);e.setUint16(8,n,true);e.setUint16(10,n,true);e.setUint32(12,size,true);e.setUint32(16,off,true);
+  return new Blob([...parts,...cen,e.buffer],{type:'application/zip'});
+}
+
+function panel(){
+  const has=Object.keys(chat?.files||{}).length>0;
+  document.body.classList.toggle('art',has&&!chat.closed);
+  $('reopen').hidden=!(has&&chat.closed);
+}
+$('close').onclick=()=>{chat.closed=true;panel()};
+$('reopen').onclick=()=>{chat.closed=false;panel()};
+$('gear').onclick=()=>{
+  if(!$('welcome').hidden){$('key').focus();return}
+  $('settings').showModal();
+};
+$('done').onclick=()=>$('settings').close();
+const theme=dark=>{
+  document.documentElement.dataset.theme=dark?'dark':'light';
+  $('theme').textContent=dark?'Light mode':'Dark mode';
+};
+let savedTheme=null;try{savedTheme=localStorage.getItem('roundtable.theme')}catch{}
+theme(savedTheme?savedTheme==='dark':matchMedia('(prefers-color-scheme: dark)').matches);
+$('theme').onclick=()=>{
+  const dark=document.documentElement.dataset.theme!=='dark';
+  theme(dark);try{localStorage.setItem('roundtable.theme',dark?'dark':'light')}catch{}
+};
+$('menu').onclick=()=>document.body.classList.toggle('collapsed');
+function open(c){
+  chat=c;
+  chats.forEach(x=>x.el.hidden=x!==c);
+  $('topic').placeholder=c?'Follow up: ask the team to add, change or remove things…':'What should they figure out or build?';
+  renderFiles();run();panel();drawHistory();
+}
+$('new').onclick=()=>{open(null);$('topic').value='';$('topic').focus()};
+
+$('stop').onclick=()=>ctrl.abort();
+$('topic').onkeydown=e=>{if(e.key==='Enter'&&(e.ctrlKey||e.metaKey)&&!$('go').disabled)$('go').click()};
+$('copy').onclick=()=>navigator.clipboard.writeText($('code').value).then(()=>$('status').textContent='Code copied.',()=>$('status').textContent='Copy failed. Select the code manually.');
+$('save').onclick=()=>{
+  const f=chat?.files||{},names=Object.keys(f);
+  if(!names.length)return;
+  const [name,blob]=names.length>1?['artifact.zip',zip(f)]:[names[0].split('/').pop(),new Blob([f[names[0]]],{type:'text/plain'})];
+  const a=document.createElement('a');a.href=URL.createObjectURL(blob);a.download=name;a.click();
+  setTimeout(()=>URL.revokeObjectURL(a.href),1000);
+};
+
+let atts=[];
+const TEXT=/\.(txt|md|json|csv|tsv|js|ts|jsx|tsx|py|html?|css|xml|ya?ml|toml|ini|log|sql|sh|java|c|cpp|h|go|rs|rb|php|svg)$/i;
+function drawAtts(){
+  $('atts').textContent='';
+  atts.forEach((a,i)=>{
+    const b=document.createElement('button');b.textContent=a.name+' ✕';
+    b.onclick=()=>{atts.splice(i,1);drawAtts()};$('atts').append(b);
+  });
+}
+async function addFiles(list){
+  for(const f of list){
+    if(f.size>5e6){$('status').textContent=f.name+' is over 5 MB.';continue}
+    if(f.type.startsWith('image/')&&f.type!=='image/svg+xml'){
+      const data=await new Promise(r=>{const fr=new FileReader();fr.onload=()=>r(fr.result.split(',')[1]);fr.readAsDataURL(f)});
+      atts.push({name:f.name,type:f.type,data,kind:'image'});
+    }else if(f.type.startsWith('text/')||TEXT.test(f.name)){
+      atts.push({name:f.name,text:(await f.text()).slice(0,200000),kind:'text'});
+    }else $('status').textContent=f.name+': only images and text or code files are supported.';
+  }
+  drawAtts();
+}
+$('attach').onclick=()=>$('picker').click();
+$('picker').onchange=()=>{addFiles([...$('picker').files]);$('picker').value=''};
+$('topic').onpaste=e=>{const f=[...e.clipboardData.files];if(f.length){e.preventDefault();addFiles(f)}};
+
+const STORE='roundtable.chats.v1';
+function save(){
+  try{
+    localStorage.setItem(STORE,JSON.stringify(chats.map(c=>({id:c.id,title:c.title,msgs:c.msgs,files:c.files,sel:c.sel,closed:c.closed,archived:c.archived,attText:c.attText}))));
+  }catch{$('status').textContent='Could not save chats in this browser (storage full or blocked).'}
+}
+function addBubble(c,m,thumbs=[]){
+  const d=document.createElement('div');d.className='msg';d.style.setProperty('--c',m.color);
+  const b=document.createElement('b'),t=document.createElement('span');
+  b.textContent=m.label;t.textContent=m.text?hideCode(m.text):'thinking…';d.append(b,t);
+  thumbs.forEach(a=>{const im=document.createElement('img');im.src=`data:${a.type};base64,${a.data}`;im.alt=a.name;d.append(im)});
+  (m.files||[]).filter(n=>!thumbs.some(a=>a.name===n)).forEach(n=>d.append(document.createElement('br'),'📎 '+n));
+  const final=!!m.final||m.label==='Final result';
+  if(m.kind==='you'||final||!c.det)c.el.append(d);else c.det.append(d);
+  if(m.kind==='you'){
+    c.det=document.createElement('details');c.det.className='disc';
+    c.det.append(document.createElement('summary'));c.el.append(c.det);
+  }
+  bump(c);
+  return {d,b,t,final};
+}
+function bump(c){
+  if(!c.det)return;
+  const n=c.det.querySelectorAll('.msg').length;
+  c.det.firstChild.textContent=`Team discussion · ${n} message${n===1?'':'s'}${c.running?' · working…':''}`;
+}
+function makeChat(d={}){
+  const c={id:d.id||Date.now()+Math.random().toString(36).slice(2,6),title:d.title||'Chat',msgs:d.msgs||[],files:d.files||{},sel:d.sel||'',
+    closed:!!d.closed,archived:!!d.archived,attText:d.attText||[],ver:0,running:false,el:document.createElement('div')};
+  c.el.hidden=true;$('chats').append(c.el);
+  c.msgs.forEach(m=>{if(!m.done){m.done=true;m.failed=true;m.text=(m.text||'')+' [interrupted]'}});
+  c.msgs.forEach(m=>addBubble(c,m));
+  return c;
+}
+function drawHistory(){
+  $('history').textContent='';$('archived').textContent='';
+  [...chats].reverse().forEach(c=>{
+    const row=document.createElement('div');row.className='row'+(c===chat?' on':'');
+    const t=document.createElement('button');t.textContent=c.title;t.title=c.title;t.onclick=()=>open(c);
+    const a=document.createElement('button');a.textContent=c.archived?'↩':'📦';a.title=c.archived?'Unarchive':'Archive';a.setAttribute('aria-label',a.title);
+    a.onclick=()=>{c.archived=!c.archived;save();drawHistory()};
+    const x=document.createElement('button');x.textContent='🗑';x.title='Delete';x.setAttribute('aria-label','Delete chat');
+    x.onclick=()=>{
+      if(c.running){$('status').textContent='Stop the run before deleting this chat.';return}
+      if(!confirm('Delete "'+c.title+'" for good?'))return;
+      chats=chats.filter(y=>y!==c);c.el.remove();
+      if(chat===c)open(null);else drawHistory();
+      save();
+    };
+    row.append(t,a,x);(c.archived?$('archived'):$('history')).append(row);
+  });
+  $('archSum').textContent=`Archived (${chats.filter(c=>c.archived).length})`;
+  document.body.classList.toggle('has-chats',chats.length>0);
+}
+
+$('go').onclick=async()=>{
+  const topic=$('topic').value.trim();
+  const team=seats.map((s,i)=>{
+    const [cid,...rest]=s.value.split('|'),model=rest.join('|');
+    return {conn:conns.find(c=>c.id==cid),model,color:s.dataset.color,name:model.split('/').pop()+' #'+(i+1)};
+  }).filter(m=>m.conn);
+  if(!topic||team.length<2){$('status').textContent='Type a message and fill at least 2 seats in Settings.';return}
+  if(chat?.running)return;
+  const sent=atts;atts=[];drawAtts();
+  const imgs=sent.filter(a=>a.kind==='image');
+  let c=chat;
+  if(!c){c=makeChat({title:topic});chats.push(c);open(c)}
+  c.archived=false;
+  $('topic').value='';c.running=true;
+  const you={kind:'you',label:'You',color:'#888',text:topic,files:sent.map(a=>a.name),done:true};
+  c.msgs.push(you);addBubble(c,you,imgs);
+  sent.filter(a=>a.kind==='text').forEach(a=>c.attText.push(`ATTACHED FILE ${a.name}:\n${a.text}`));
+  const runStart=c.msgs.length,pending=new Set();
+  const clean=t=>t.replace(/```[\s\S]*?(```|$)/g,'[code]');
+  const history=n=>c.msgs.filter(m=>m.done&&!m.failed&&m.text).slice(-(n||1000)).map(m=>`${m.kind==='you'?'USER':m.label}: ${clean(m.text)}`).join('\n\n');
+  const transcript=n=>`LATEST USER REQUEST: ${topic}\n\n${c.attText.length?c.attText.join('\n\n')+'\n\n':''}${imgs.length?`(${imgs.length} image(s) attached to the latest request)\n\n`:''}CONVERSATION SO FAR:\n${history(n)||'(nothing yet)'}\n\nCURRENT FILES:\n${Object.entries(c.files).map(([n,t])=>`### ${n}\n${t}`).join('\n\n')||'(none)'}`;
+  const gotReply=()=>c.msgs.slice(runStart).some(m=>m.kind==='ai'&&m.done&&!m.failed);
+  const bud={budget:0,spent:0,paid:false};
+  const capTok=p=>{const v=[p.maxTok,parseInt($('maxtok').value)].filter(x=>x>0);return v.length?Math.min(...v):null};
+  const status=t=>$('status').textContent=t+(bud.paid?` · spent ≈ $${bud.spent.toFixed(4)} of $${bud.budget.toFixed(2)}`:'');
+  // Works out how many tokens a paid OpenRouter call can afford, or skips it
+  const planCall=(m,system)=>{
+    const info=m.conn.models.find(x=>x.id===m.model);
+    if(m.conn.p!=='openrouter'||!info||info.tier==='Free'||!(info.pin>=0)||!(info.pout>=0))return {};
+    const hist=10,inCost=(Math.ceil((system+transcript(hist)).length/4)+imgs.length*1500)*info.pin;
+    const room=Math.min(bud.budget-bud.spent,m.conn.balance==null?Infinity:m.conn.balance-m.conn.runSpent);
+    const maxTok=info.pout>0?Math.floor((room-inCost)*0.85/info.pout):32000;
+    if(!(maxTok>=300))return {skip:true,why:`not enough credits (needs about $${(inCost+300*info.pout).toFixed(4)}, only $${Math.max(room,0).toFixed(4)} left for this run)`};
+    return {hist,maxTok:Math.min(maxTok,32000),info,inCost};
+  };
+  let searches=0;
+  const wantSearch=[];
+  const doSearch=async(q,asker)=>{
+    if($('web').value==='off'||searches>=3)return;
+    searches++;
+    const msg={kind:'search',label:'Web search: '+q,color:'#888',text:'',done:false};
+    c.msgs.push(msg);const {t}=addBubble(c,msg);
+    status('Searching the web: '+q);
+    try{msg.text=await webSearch(q,asker)}catch(e){msg.text='[Search failed: '+e.message+']';msg.failed=true}
+    msg.done=true;t.textContent=msg.text;bump(c);save();
+  };
+  const turn=async(m,label,system,limit,final)=>{
+    const msg={kind:'ai',label,color:m.color,text:'',done:false,final:!!final};
+    c.msgs.push(msg);
+    const {d,b,t}=addBubble(c,msg);
+    if(final)d.hidden=true;
+    const startVer=c.ver;let late=false,last=0,gotCost=false;
+    const plan=planCall(m,system);
+    if(plan.skip){msg.text='[Skipped: '+plan.why+']';msg.done=true;msg.failed=true;t.textContent=msg.text;d.hidden=false;bump(c);save();return}
+    if(plan.info)bud.paid=true;
+    const addSpend=(x,real)=>{bud.spent+=x;m.conn.runSpent+=x;if(real)gotCost=true};
+    const live=text=>{
+      msg.text=text;
+      const box=$('chats'),stick=box.scrollHeight-box.scrollTop-box.clientHeight<80;
+      t.textContent=hideCode(text);
+      if(stick&&chat===c)box.scrollTop=box.scrollHeight;
+      const f=parseFiles(text),names=Object.keys(f);
+      if(!names.length||late)return;
+      Object.assign(c.files,f);c.sel=names[names.length-1];c.ver++;
+      if(chat!==c)return;
+      panel();renderFiles();view(true);
+      if(Date.now()-last>1500){last=Date.now();run()}
+    };
+    m.busy=true;
+    const job=ask(m.conn,m.model,system,transcript(plan.hist),live,imgs,capTok(plan),x=>addSpend(x,true),n=>{b.textContent=label+' (retried at '+n+' tokens)'}).then(text=>{
+      live(text);msg.text=text;msg.done=true;d.hidden=false;
+      const sq=text.match(/^SEARCH:\s*(.+)$/m);
+      if(sq&&$('web').value!=='off')wantSearch.push(sq[1].trim().slice(0,200));
+      if(plan.info&&!gotCost)addSpend(plan.inCost+Math.ceil(text.length/4)*plan.info.pout);
+      const f=parseFiles(text),names=Object.keys(f);
+      // A late reply only replaces files if nobody wrote newer ones meanwhile
+      if(late&&names.length&&c.ver===startVer){Object.assign(c.files,f);c.sel=names[names.length-1];c.ver++}
+      if(chat===c&&names.length){panel();renderFiles();run();view(!buildDoc(c.files))}
+    }).catch(e=>{t.textContent+=' [Failed: '+e.message+']';msg.text=t.textContent;msg.done=true;msg.failed=true;d.hidden=false})
+      .finally(()=>{m.busy=false;pending.delete(job);bump(c);save()});
+    pending.add(job);
+    let timer;
+    await Promise.race([job,new Promise(done=>{if(limit)timer=setTimeout(()=>{late=true;b.textContent=label+' (slow, moved on)';done()},limit)})]);
+    clearTimeout(timer);
+    if(ctrl.signal.aborted)throw new DOMException('Stopped','AbortError');
+  };
+  ctrl=new AbortController();$('go').disabled=$('load').disabled=true;$('stop').disabled=false;
+  let rule='No greetings, introductions, restating the request, praise or sign-offs. Start directly with substance and be concise. Do NOT write code or files unless the user explicitly asks for code or to build or change something. Only then: put EACH file in its own fenced block whose first line is the language followed by the file name, e.g. ```html index.html, ```css style.css, ```js app.js. If CURRENT FILES exist and the user asks for changes, edit them and give the complete updated content of every file you change. A web project must have index.html as its entry file.';
+  rule+=' Put all code only inside fenced file blocks, never inline in prose.';
+  if($('web').value!=='off')rule+=' If you need current facts you lack, end your reply with one line "SEARCH: <query>" (at most once, only when truly needed). Results are shared before the next turn as WEB entries.';
+  try{
+    const ors=[...new Set(team.map(m=>m.conn))].filter(x=>x.p==='openrouter');
+    await Promise.all(ors.map(fetchBalance));
+    const known=ors.filter(x=>x.balance!=null),manual=parseFloat($('budget').value);
+    bud.budget=manual>=0?manual:known.length?0.25*known.reduce((n,x)=>n+x.balance,0):0.05;
+    if(ors.length&&!known.length&&!(manual>=0))$('status').textContent='OpenRouter did not report your balance, so paid models are capped at $0.05 for this run. Change it in Settings.';
+    if($('web').value!=='off')await doSearch(topic.slice(0,150),team[0]);
+    for(let round=1;round<=3;round++)for(const m of team){
+      if(m.busy)continue;
+      status(`Round ${round} of 3: ${m.name}`);
+      await turn(m,m.name,`You are ${m.name} in a group discussion with ${team.map(x=>x.name).join(', ')}. Speak only as yourself. Stay strictly on the LATEST USER REQUEST. Turn ${round} of 3: ${['pitch ideas','build on or challenge others by name','converge on one choice'][round-1]}. ${rule}`,60000);
+      while(wantSearch.length)await doSearch(wantSearch.shift(),m);
+    }
+    if(!gotReply())await Promise.all(pending);
+    if(!gotReply())throw new Error('No model replied. Check credits and model choices.');
+    status('Writing the final result…');
+    const closer=team.find(m=>!m.busy&&!planCall(m,'').skip)||team.find(m=>!planCall(m,'').skip)||team[0];
+    await turn(closer,'Final result',`The discussion is over. Deliver the final result for the LATEST USER REQUEST now. No questions. ${rule}`,0,true);
+    status('Done. Send a follow-up to keep going.');
+  }catch(e){$('status').textContent=e.name==='AbortError'?'Stopped.':e.message}
+  ctrl.abort();c.running=false;bump(c);save();
+  Promise.all([...new Set(team.map(m=>m.conn))].map(fetchBalance)).then(drawSeats);
+  $('go').disabled=$('load').disabled=false;$('stop').disabled=true;
+};
+
+try{JSON.parse(localStorage.getItem(STORE)||'[]').forEach(d=>chats.push(makeChat(d)))}catch{}
+drawHistory();
+</script>
+</body>
+</html>
